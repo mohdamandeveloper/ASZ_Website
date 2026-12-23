@@ -47,7 +47,7 @@ export default function SmartSecurity() {
           <div className="svc__hero-inner">
             <div className="svc__crumb up">
               <span className="svc__crumb-dot live" />
-              <Link to="/service">{t.svc_crumb_services}</Link>
+              <a href="/services">{t.svc_crumb_services}</a>
               <span className="svc__crumb-sep">/</span>
               <span>{t.sec_crumb}</span>
             </div>
@@ -118,9 +118,9 @@ export default function SmartSecurity() {
               {t.svc_cta_start}
               <ArrowIcon />
             </Link>
-            <Link className="btn svc__cta-btn svc__cta-ghost" to="/service">
+            <a className="btn svc__cta-btn svc__cta-ghost" href="/services">
               {t.svc_all_services}
-            </Link>
+            </a>
           </div>
         </div>
       </section>

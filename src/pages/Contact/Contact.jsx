@@ -2,30 +2,38 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from '../../Context/LanguageContext';
 import imageBanner from '../../assets/images/contact-map.webp';
+import Turnstile from '../../components/Turnstile/Turnstile';
 import './Contact.scss';
 
 // ---- Contact details (mailto fallback + "Prefer email?" link) ----
 const EMAIL = 'info@asztechnologies.com';
 
-// Where the form is posted (JSON). Point this at your API / Formspree / etc.
-// While it is empty, sending opens the visitor's mail app with the message pre-filled.
-const FORM_ENDPOINT = '';
+// Same-origin proxy: Vite serves it locally and Nginx serves it after deployment.
+const FORM_ENDPOINT = '/api/contact-enquiry';
+const WEBSITE_CODE = 'ASZTechnologies';
+// `app-config.js` is loaded before this bundle and lets a static deployment set
+// the public key without rebuilding. Keep the Vite value as the local/build-time
+// fallback. A Turnstile site key is public; never put the secret key here.
+const TURNSTILE_SITE_KEY = window.__ASZ_CONFIG__?.turnstileSiteKey
+  || import.meta.env.VITE_TURNSTILE_SITE_KEY
+  || '';
 
 const PRIVACY_ROUTE = '/privacy-policy';
 
 const STEPS = [1, 2, 4]; // same step order as contact.html (step 3 is unused there)
 
 const TYPES = ['project', 'team', 'demo', 'partner', 'other'];
-const TYPE_EN = {
-  project: 'Start a project',
-  team: 'Hire a team',
-  demo: 'Book a product demo',
-  partner: 'Partnerships',
-  other: 'Something else',
+const API_ENQUIRY_TYPE = {
+  project: 'ProjectInquiry',
+  team: 'TeamInquiry',
+  demo: 'ProductInquiry',
+  partner: 'PartnershipInquiry',
+  other: 'GeneralInquiry',
 };
 
 // Option lists: [id, English label]. The UI text comes from `cf_o_<list>_<id>` in the locale
-// files; the English label is only used in the message that is sent to ASZ.
+// files; the English label is used in the API payload so submissions remain
+// consistent regardless of the site's display language.
 const LISTS = {
   svc: [['ai', 'AI & Intelligent Systems'], ['security', 'Smart Security Systems'], ['erp', 'Enterprise Systems & ERP'], ['product', 'Product & Application Engineering'], ['digital', 'Digital Transformation & Cloud'], ['notsure', 'Not sure yet']],
   stage: [['exploring', 'Exploring ideas'], ['planning', 'Planning a project'], ['ready', 'Ready to start'], ['scaling', 'Replacing or scaling an existing system']],
@@ -48,6 +56,7 @@ const REQUIRED = { project: ['svc', 'err_svc'], team: ['skills', 'err_skills'], 
 
 const PRODUCT_PARAM = { cordon: 'Cordon', mediq: 'MEDIQ', jobscout: 'JobScout', safin: 'Safin' };
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const PHONE_RE = /^\+?[\d\s().-]+$/;
 const EMPTY_ANSWERS = { svc: [], stage: [], skills: [], model: [], prod: [], ptype: [] };
 const EMPTY_FIELDS = { first: '', last: '', email: '', company: '', role: '', phone: '' };
 
@@ -69,21 +78,40 @@ const Check = ({ size = 11, sw = 3 }) => (
 
 const fill = (str, vars) => Object.keys(vars).reduce((s, k) => s.split(`{${k}}`).join(vars[k]), str);
 
-async function sendMessage(payload, subject) {
-  if (FORM_ENDPOINT) {
-    const res = await fetch(FORM_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-    return;
+const isValidPhone = (value) => {
+  const phone = value.trim();
+  if (!phone || !PHONE_RE.test(phone)) return false;
+  const digitCount = phone.replace(/\D/g, '').length;
+  return digitCount >= 7 && digitCount <= 15;
+};
+
+const sanitisePhone = (value) => {
+  let result = '';
+  let digitCount = 0;
+
+  for (const character of value) {
+    if (/\d/.test(character)) {
+      if (digitCount < 15) {
+        result += character;
+        digitCount += 1;
+      }
+    } else if (character === '+' && !result) {
+      result = '+';
+    } else if (' ()-.'.includes(character)) {
+      result += character;
+    }
   }
-  const body = Object.entries(payload)
-    .filter(([, v]) => (Array.isArray(v) ? v.length : v))
-    .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
-    .join('\n');
-  window.location.href = `mailto:${EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+  return result;
+};
+
+async function sendMessage(payload) {
+  const res = await fetch(FORM_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
 }
 
 const Contact = () => {
@@ -107,12 +135,14 @@ const Contact = () => {
   const [ddOpen, setDdOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(null);
+  const [turnstileToken, setTurnstileToken] = useState(null);
 
   const cardRef = useRef(null);
   const headingRef = useRef(null);
   const ddRef = useRef(null);
   const ddBtnRef = useRef(null);
   const mounted = useRef(false);
+  const turnstileRef = useRef(null);
 
   const pos = Math.max(0, STEPS.indexOf(step));
   const done = step === 5;
@@ -153,6 +183,10 @@ const Contact = () => {
   };
 
   const setField = (name) => (e) => { setErr(''); setFields((cur) => ({ ...cur, [name]: e.target.value })); };
+  const setPhoneField = (e) => {
+    setErr('');
+    setFields((cur) => ({ ...cur, phone: sanitisePhone(e.target.value) }));
+  };
 
   const validate = (s) => {
     if (s === 1 && !type) return t.cf_err_type;
@@ -164,12 +198,14 @@ const Contact = () => {
       if (!fields.first.trim()) return t.cf_err_first;
       if (!EMAIL_RE.test(fields.email.trim())) return t.cf_err_email;
       if (!fields.company.trim()) return t.cf_err_company;
+      if (fields.phone.trim() && !isValidPhone(fields.phone)) return t.cf_err_phone;
       if (!consent) return t.cf_err_consent;
+      if (!TURNSTILE_SITE_KEY || !turnstileToken) return t.cf_err_captcha || 'Please complete the captcha before sending.';
     }
     return '';
   };
 
-  const labelsOf = (list) => answers[list].map((id) => (LISTS[list].find(([i]) => i === id) || [, id])[1]);
+  const labelsOf = (list) => answers[list].map((id) => (LISTS[list].find(([i]) => i === id) || ['', id])[1]);
 
   const goTo = (n) => { setErr(''); setDdOpen(false); setStep(n); };
 
@@ -182,30 +218,37 @@ const Contact = () => {
 
     setSending(true);
     try {
-      await sendMessage(
-        {
-          enquiry: TYPE_EN[type],
-          areas: labelsOf('svc'),
-          stage: labelsOf('stage'),
-          skills: labelsOf('skills'),
-          working_model: labelsOf('model'),
-          products: labelsOf('prod'),
-          partnership: labelsOf('ptype'),
-          message: message.trim(),
-          first_name: fields.first.trim(),
-          last_name: fields.last.trim(),
-          email: fields.email.trim(),
+      const selectedItemList = type === 'project' ? labelsOf('svc')
+        : type === 'team' ? labelsOf('skills')
+          : type === 'demo' ? labelsOf('prod') : [];
+      const radioSelectText = type === 'project' ? labelsOf('stage')[0] || ''
+        : type === 'team' ? labelsOf('model')[0] || ''
+          : type === 'partner' ? labelsOf('ptype')[0] || '' : '';
+
+      await sendMessage({
+        websiteCode: WEBSITE_CODE,
+        enquiryType: API_ENQUIRY_TYPE[type],
+        selectedItemList,
+        radioSelectText: radioSelectText || 'Not specified',
+        additionalDetails: message.trim() || 'Not specified',
+        turnstileToken,
+        contact: {
+          firstName: fields.first.trim(),
+          lastName: fields.last.trim(),
+          workEmail: fields.email.trim(),
           company: fields.company.trim(),
           role: fields.role.trim(),
           phone: fields.phone.trim(),
+          consent,
         },
-        t.ct_mail_subject,
-      );
+      });
       setSent({ first: fields.first.trim(), email: fields.email.trim() });
       goTo(5);
-    } catch (error) {
+    } catch {
       setErr(t.cf_err_send);
     } finally {
+      // Tokens are single-use, including after a successful verification.
+      turnstileRef.current?.reset();
       setSending(false);
     }
   };
@@ -414,13 +457,22 @@ const Contact = () => {
                       <label><span className="cf-label">{t.cf_f_role} <span className="cf-opt">{t.cf_optional}</span></span>
                         <input className="cin" type="text" name="role" autoComplete="organization-title" value={fields.role} onChange={setField('role')} placeholder={t.cf_ph_role} /></label>
                       <label><span className="cf-label">{t.cf_f_phone} <span className="cf-opt">{t.cf_optional}</span></span>
-                        <input className="cin" type="tel" name="phone" dir="ltr" autoComplete="tel" value={fields.phone} onChange={setField('phone')} placeholder={t.cf_ph_phone} /></label>
+                        <input className="cin" type="tel" name="phone" dir="ltr" autoComplete="tel" inputMode="tel" maxLength="30" value={fields.phone} onChange={setPhoneField} placeholder={t.cf_ph_phone} /></label>
                     </div>
                   </div>
                   <label className="cf-consent">
                     <input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); setErr(''); }} />
                     <span>{t.cf_consent_pre}<Link to={PRIVACY_ROUTE}>{t.cf_consent_link}</Link>{t.cf_consent_post}</span>
                   </label>
+                  {TURNSTILE_SITE_KEY ? (
+                    <Turnstile
+                      ref={turnstileRef}
+                      siteKey={TURNSTILE_SITE_KEY}
+                      onTokenChange={(token) => { setTurnstileToken(token); setErr(''); }}
+                    />
+                  ) : (
+                    <p className="turnstile__error">Captcha is not configured. Please set VITE_TURNSTILE_SITE_KEY before deploying.</p>
+                  )}
                 </div>
               )}
 
@@ -437,9 +489,10 @@ const Contact = () => {
                     {step === 1 && (
                       <span className="ct-alt">{t.cf_alt} <a href={`mailto:${EMAIL}`} dir="ltr">{EMAIL}</a></span>
                     )}
-                    <button type="submit" className="btn btn-ac ct-next" disabled={sending}>
+                    <button type="submit" className="btn btn-ac ct-next" disabled={sending} aria-busy={sending}>
+                      {sending && <span className="ct-spinner" aria-hidden="true" />}
                       {sending ? t.cf_sending : step === 4 ? t.cf_send : t.cf_continue}
-                      <Arrow />
+                      {!sending && <Arrow />}
                     </button>
                   </div>
                 </div>
