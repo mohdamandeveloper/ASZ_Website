@@ -1,19 +1,39 @@
 import { Link } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLanguage, useTranslation } from '../../Context/LanguageContext';
+import rvImage from '../../assets/images/svc-pe.webp';
 import './Home.scss';
 
 /* ------------------------------------------------------------------ */
 /* Config + content                                                    */
 /* ------------------------------------------------------------------ */
-const ORB_COLOR = '#FFC08F'; // keep in sync with --orb in global.scss
-const ACCENT = '#F2440F';    // keep in sync with --ac in global.scss
+const ORB_COLOR = '#FFC08F'; // keep in sync with --orb
+const ACCENT = '#F2440F';    // keep in sync with --ac
 
-const CAPS = [
-  'AI & intelligent systems',
-  'Digital transformation',
-  'Product engineering',
-  'Cloud & DevOps',
-  'Security & infrastructure',
+// Edit these to match your router. Anything starting with "/" renders a <Link>.
+// These match the routes used by Service.jsx / Products.jsx (the hero buttons already used /service).
+const ROUTES = {
+  work: '/work',
+  services: '/service',
+  security: '/service/smart-security',
+  engineering: '/service/product-application',
+  ai: '/service/ai-intelligence',
+  cloud: '/service/digital-transformation',
+  products: '/products',
+  cordon: '/products/cordon',
+  mediq: '/products/mediq',
+  jobscout: '/products#jobscout', // external product: no detail page, lands on its card
+  safin: '/products#safin',
+};
+
+// "Our capabilities" boxes (index.html). Badge / title keys reuse the existing home_services_* entries;
+// description + tags live in t.home_services_boxes (desktop) and t.home_m_services (phone).
+// Product engineering has no photo in src/assets yet: add public/assets/svc-pe.webp (a dark gradient shows until then).
+const SERVICE_BOXES = [
+  { to: ROUTES.security, cls: 'bx-sec', anim: 'rvl', img: 'img-sec', style: { backgroundPosition: 'center 30%' }, mstyle: { backgroundPosition: 'center 20%' }, badge: 'home_services_security_badge', title: 'home_services_security_title' },
+  { to: ROUTES.engineering, cls: 'bx-pe', anim: 'rv', style: { background: `url(${rvImage}) center / cover, linear-gradient(160deg, #10222b, #0d0d0d 55%)` }, badge: 'home_services_engineering_label', title: 'home_services_engineering_title' },
+  { to: ROUTES.ai, cls: 'bx-ai', anim: 'rvr', img: 'img-ai', badge: 'home_services_ai_badge', title: 'home_services_ai_title' },
+  { to: ROUTES.cloud, cls: 'bx-dt', anim: 'rv', img: 'img-dt', badge: 'home_services_cloud_badge', title: 'home_services_cloud_title' },
 ];
 
 // Client logos come from one sprite (8 cols x 4 rows)
@@ -22,50 +42,53 @@ const logoPos = (i) =>
 const range = (a, b) => Array.from({ length: b - a }, (_, k) => a + k);
 const ROW_A = range(0, 16);
 const ROW_B = range(16, 31);
+const INDUSTRY_COUNT = 12;
 
-const INDUSTRIES = [
-  'Healthcare', 'Travel & Hospitality', 'Banking', 'Education', 'Finance', 'Automotive',
-  'Media & Entertainment', 'Real Estate', 'Retail', 'E-Commerce', 'Logistics & Transport',
-  'Marketing & Advertising',
-];
-// Duplicated so the slider can loop seamlessly
-const SECTORS = [...INDUSTRIES, ...INDUSTRIES].map((name, k) => {
-  const i = k % INDUSTRIES.length;
-  return { id: k, name, n: (i < 9 ? '0' : '') + (i + 1), py: `${((i / 11) * 100).toFixed(3)}%` };
-});
-
+// Text for these lives in the locale files (home.stats, in this order)
 const STATS = [
-  { target: 15, suffix: '+', label: 'Years of delivery' },
-  { target: 500, suffix: '+', label: 'Projects shipped' },
-  { target: 80, suffix: '+', label: 'Engineers on team' },
-  { target: 99, suffix: '%', label: 'On-time delivery' },
+  { target: 15, suffix: '+' },
+  { target: 500, suffix: '+' },
+  { target: 80, suffix: '+' },
+  { target: 99, suffix: '%' },
 ];
 
-const STEPS = [
-  { title: 'Discover', text: 'A discovery call to scope the project. A team proposal follows within 48 hours.' },
-  { title: 'Design', text: "Architecture and interface, shaped around your industry's constraints." },
-  { title: 'Build', text: 'Engineering, testing and QA, with intelligence built in from the first release.' },
-  { title: 'Run', text: 'Deployed to production, then monitored, supported and improved.' },
-];
-
+// Icon paths only; labels from home.products.chips (same order)
 const CORDON_CHIPS = [
-  { label: 'Vehicle recognition', d: 'M3 13l2-6h14l2 6v5H3zM6.5 16h.01M17.5 16h.01M3 13h18' },
-  { label: 'Facial check-in', d: 'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M9 10v1M15 10v1M9.5 15a3.5 3.5 0 005 0' },
-  { label: 'Automated access', d: 'M6 11V8a6 6 0 0112 0v3M5 11h14v9H5zM12 15v2' },
+  'M3 13l2-6h14l2 6v5H3zM6.5 16h.01M17.5 16h.01M3 13h18',
+  'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M9 10v1M15 10v1M9.5 15a3.5 3.5 0 005 0',
+  'M6 11V8a6 6 0 0112 0v3M5 11h14v9H5zM12 15v2',
 ];
 
-const SAFIN_BARS = [
-  ['38%', '0s'], ['56%', '.3s'], ['46%', '.6s'], ['74%', '.9s'], ['62%', '1.2s'], ['100%', '1.5s'],
+// The three smaller product cards: route + image class + entrance animation.
+// Tag line / description / "ASZ product · 0X" label come from t.home_products_cards (same order).
+const PRODUCT_CARDS = [
+  { id: 'mediq', to: ROUTES.mediq, img: 'pimg-mq', anim: 'rvl', name: 'MEDIQ' },
+  { id: 'jobscout', to: ROUTES.jobscout, img: 'pimg-js', anim: 'rv', name: 'JobScout' },
+  { id: 'safin', to: ROUTES.safin, img: 'pimg-sf', anim: 'rvr', name: 'Safin', logo: true },
 ];
 
-/* Small shared icons ------------------------------------------------ */
+// Phone (<= 600px) product cards, same order as index.html's .mprods:
+// Cordon (full width), MEDIQ + JobScout (half width each), Safin (full width, white logo panel on top).
+// `card` = index into t.home_products_cards. Pill / text / tags fall back to the existing desktop copy;
+// add t.home_m_products = [{ pill, text, tags }, ...] (same order) to give the phone its own shorter copy.
+const MOBILE_PRODUCTS = [
+  { id: 'cordon', to: ROUTES.cordon, size: 'full', img: 'pimg-co', name: 'Cordon' },
+  { id: 'mediq', to: ROUTES.mediq, size: 'half', img: 'pimg-mq', name: 'MEDIQ', card: 0 },
+  { id: 'jobscout', to: ROUTES.jobscout, size: 'half', img: 'pimg-js', name: 'JobScout', card: 1 },
+  { id: 'safin', to: ROUTES.safin, size: 'full', img: 'pimg-sf', name: 'Safin', card: 2, logo: true },
+];
+
+/* Small shared bits ------------------------------------------------- */
+const A = ({ to, children, ...rest }) =>
+  to.startsWith('/') ? <Link to={to} {...rest}>{children}</Link> : <a href={to} {...rest}>{children}</a>;
+
 const Arrow = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg className="rtl-flip" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M5 12h14M13 6l6 6-6 6" />
   </svg>
 );
 const ArrowUpRight = ({ size = 16, sw = 1.8 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg className="rtl-flip" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M7 17L17 7M9 7h8v8" />
   </svg>
 );
@@ -99,6 +122,24 @@ const makePoints = () => {
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
 export default function Home() {
+  const t = useTranslation();
+  const { language } = useLanguage();
+  const caps = t.home_caps;
+  const statLabels = t.home_stats;
+  const chipLabels = t.home_products_chips;
+  const productCards = t.home_products_cards;
+  const steps = t.home_process_steps;
+  const industries = t.home_industries_items;
+
+  // Duplicated so the slider can loop seamlessly
+  const sectors = useMemo(
+    () => [...industries, ...industries].map((name, k) => {
+      const i = k % INDUSTRY_COUNT;
+      return { id: k, name, n: (i < 9 ? '0' : '') + (i + 1), py: `${((i / 11) * 100).toFixed(3)}%` };
+    }),
+    [industries]
+  );
+
   const orbRef = useRef(null);
   const statsRef = useRef(null);
   const processRef = useRef(null);
@@ -237,7 +278,11 @@ export default function Home() {
     let lastT = performance.now();
     let raf;
 
-    const measure = () => { period = (track.scrollWidth + 20) / 2; };
+    const measure = () => {
+      // padding-left (phone: 20px) is not part of the repeating content, so leave it out of the loop length
+      const padL = parseFloat(window.getComputedStyle(track).paddingLeft) || 0;
+      period = (track.scrollWidth - padL + 20) / 2;
+    };
     const place = () => {
       if (period > 0) { sx = sx % period; if (sx > 0) sx -= period; }
       track.style.transform = `translate3d(${sx.toFixed(2)}px,0,0)`;
@@ -305,7 +350,7 @@ export default function Home() {
       wrap.removeEventListener('wheel', onWheel);
       wrap.removeEventListener('dragstart', onDragStart);
     };
-  }, []);
+  }, [language.code]); // re-run on language change: sector names change the track width
 
   /* Stats: count up once when scrolled into view ------------------- */
   useEffect(() => {
@@ -341,29 +386,29 @@ export default function Home() {
       {/* 1 HERO */}
       <section id="top" className="hero">
         <div className="hero__grid-lines" aria-hidden="true" />
-        <div className="hero__ring fadein" aria-hidden="true"><div className="spin" /></div>
+        {/* <div className="hero__ring fadein" aria-hidden="true"><div className="spin" /></div> */}
         <div className="hero__frame" aria-hidden="true" />
 
         <div className="wrap hero__wrap">
           <div className="g12 herogrid">
             <div className="hero__copy">
-              <div className="pill up"><span className="live dot" />AI-powered technology</div>
-              <h1 className="up">Engineered to scale.<br /><span className="ac">Built for real impact.</span></h1>
-              <p className="up">AI systems, digital products and secure technology infrastructure built for ambitious businesses.</p>
+              <div className="pill up"><span className="live dot" />{t.home_hero_pill}</div>
+              <h1 className="up"><span className="nw">{t.home_hero_line1}</span><br /><span className="ac nw">{t.home_hero_line2}</span></h1>
+              <p className="up">{t.home_hero_text}</p>
               <div className="hero__actions up">
-                <a className="btn btn-ac" href="#contact">Book your discovery call <Arrow size={15} /></a>
-                <a className="btn btn-ghost" href="#services">Explore our offering</a>
+                <Link to={'/contact'} className="btn btn-ac">{t.home_hero_primary} <Arrow size={15} /></Link>
+                <Link to={'/service'} className="btn btn-ghost">{t.home_hero_secondary} <Arrow /></Link>
               </div>
             </div>
 
-            <div className="orbbox hero__orb fadein">
+            <div className="hero__orb fadein">
               <div className="hero__orb-glow breathe" aria-hidden="true" />
               <canvas ref={orbRef} aria-hidden="true" />
             </div>
           </div>
 
           <div className="caps up">
-            {CAPS.map((c, i) => (
+            {caps.map((c, i) => (
               <span key={c} className="cap"><span className="ac">{`0${i + 1}`}</span>{c}</span>
             ))}
           </div>
@@ -374,9 +419,9 @@ export default function Home() {
       <section id="clients" className="clients">
         <div className="sec clients__sec">
           <div className="clients__head rv">
-            <div className="eyebrow">Our clients</div>
-            <h2 className="h2">We support customers <span className="ac">around the globe.</span></h2>
-            <p>Delivering innovative technology solutions to businesses worldwide, building lasting partnerships across industries and regions.</p>
+            <div className="eyebrow">{t.home_clients_eyebrow}</div>
+            <h2 className="h2">{t.home_clients_title} <span className="ac">{t.home_clients_accent}</span></h2>
+            <p>{t.home_clients_text}</p>
           </div>
 
           <div className="mqwrap rv">
@@ -393,7 +438,7 @@ export default function Home() {
           </div>
 
           <div className="clients__more rv">
-            <a className="tlink" href="/work">See our clients <Arrow /></a>
+            <A className="tlink" to={ROUTES.work}>{t.home_clients_link} <Arrow /></A>
           </div>
         </div>
       </section>
@@ -403,61 +448,60 @@ export default function Home() {
         <div className="wrap sec services__wrap">
           <div className="split rv services__head">
             <div>
-              <div className="eyebrow">AI solutions</div>
-              <h2 className="h2">Intelligence built into<br /><span className="ac">every solution.</span></h2>
-            </div>
-            <div className="services__intro">
-              <p>From physical security to enterprise platforms, intelligence isn't an add-on at ASZ. We ship things that run in production.</p>
-              <a className="tlink" href="/services">All services <Arrow /></a>
+              <div className="eyebrow">{t.home_services_eyebrow}</div>
+              <h2 className="h2">{t.home_services_title}<br /><span className="ac">{t.home_services_accent}</span></h2>
+              <p className="lede">{t.home_services_lede}</p>
             </div>
           </div>
 
+          {/* Desktop + tablet: the four photo boxes from index.html */}
           <div className="bgrid">
-            <a className="bento bento--sec rvl" href="#contact">
-              <div className="bento__bg img-sec zoom" aria-hidden="true" />
-              <div className="bento__shade" aria-hidden="true" />
-              <span className="badge tone-orange"><span className="live dot" />Featured</span>
-              <div className="bento__body">
-                <h3>Intelligent Security</h3>
-                <p>Our Cordon platform replaces manual guards and paper logs with a zero-touch, AI-driven system, vehicle recognition, facial check-in, and automated access control, all in one platform.</p>
-                <span className="tag tone-orange">RPA + AI</span>
-                <div className="bento__cta">Start Your Project<span className="circ"><Arrow /></span></div>
-              </div>
-            </a>
+            {SERVICE_BOXES.map((s, i) => {
+              const box = (t.home_services_boxes || [])[i] || { text: '', tags: [] };
+              return (
+                <A className={`bx ${s.cls} ${s.anim}`} to={s.to} key={s.to}>
+                  <span className={`bximg ${s.img || ''}`} style={s.style} aria-hidden="true" />
+                  <span className="bxshade" aria-hidden="true" />
+                  <span className="bxpill">{t[s.badge]}</span>
+                  <span className="bxbody">
+                    <span className="bxt">{t[s.title]}</span>
+                    <span className="bxd">{box.text}</span>
+                    <span className="bxtags">{box.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>
+                  </span>
+                  <span className="bxfoot">
+                    <span>{t.home_services_explore}</span>
+                    <span className="bxgo"><ArrowUpRight /></span>
+                  </span>
+                </A>
+              );
+            })}
+          </div>
 
-            <a className="bento bento--eng rv" href="#contact">
-              <div className="bento__label">Real-time insights</div>
-              <h3>Product Engineering</h3>
-              <p>We design, build, and ship complete digital products, backed by our own line, including JobScout and Safin.</p>
-              <span className="tag tone-blue">MACHINE LEARNING</span>
-            </a>
+          {/* Phone (<= 600px): the four compact cards from index.html */}
+          <div className="mcards" aria-label={t.home_services_eyebrow}>
+            {SERVICE_BOXES.map((s, i) => {
+              const m = (t.home_m_services || [])[i] || { text: '', tags: [] };
+              return (
+                <A className="mcard" to={s.to} key={s.to}>
+                  <span className={`mimg ${s.img || ''}`} style={s.mstyle || s.style} aria-hidden="true" />
+                  <span className="mshade" aria-hidden="true" />
+                  <span className="mpill">{t[s.badge]}</span>
+                  <span className="mbody">
+                    <span className="mt">{t[s.title]}</span>
+                    <span className="md">{m.text}</span>
+                    <span className="mtags">{m.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>
+                    <span className="mfoot">
+                      <span>{t.home_services_explore}</span>
+                      <span className="mgo"><ArrowUpRight /></span>
+                    </span>
+                  </span>
+                </A>
+              );
+            })}
+          </div>
 
-            <a className="bento bento--ai rvr" href="#contact">
-              <div className="bento__bg img-ai zoom" aria-hidden="true" />
-              <div className="bento__shade" aria-hidden="true" />
-              <span className="badge badge--abs tone-purple"><span className="dot" />Automated</span>
-              <div className="bento__body bento__body--pt">
-                <h3>AI &amp; Intelligent Systems</h3>
-                <p>Predictive analytics, computer vision, and machine learning aren't add-ons for us, they're built into the systems we ship.</p>
-                <span className="tag tone-purple">LLM INTEGRATION</span>
-              </div>
-            </a>
-
-            <a className="bento bento--dt rv dtsplit" href="#contact">
-              <div className="dtimg">
-                <div className="bento__bg img-dt zoom" aria-hidden="true" />
-                <div className="bento__shade" aria-hidden="true" />
-              </div>
-              <div className="bento__dtbody">
-                <span className="badge badge--mb tone-teal"><span className="dot" />Live Monitoring</span>
-                <h3>Digital Transformation</h3>
-                <p>We modernize technology landscapes, cloud, systems, and strategy, aligned to your business goals at every layer.</p>
-                <div className="bento__row">
-                  <span className="tag tone-teal">VISION AI</span>
-                  <span className="bento__cta bento__cta--inline">Start Your Project<span className="circ circ--ghost"><Arrow /></span></span>
-                </div>
-              </div>
-            </a>
+          <div className="more rv">
+            <A className="btn morelink" to={ROUTES.services}>{t.home_services_explore_all} <Arrow /></A>
           </div>
         </div>
       </section>
@@ -466,12 +510,12 @@ export default function Home() {
       <section id="asz-stats" className="stats" ref={statsRef}>
         <div className="wrap statwrap stats__wrap">
           <div className="g4s">
-            {STATS.map((s) => (
-              <div className="dstat rvs" key={s.label}>
+            {STATS.map((s, i) => (
+              <div className="dstat rvs" key={s.target}>
                 <span className="glow" aria-hidden="true" />
                 <span className="edge" aria-hidden="true" />
                 <div className="dstat__num">{Math.round(s.target * p)}<span className="ac">{s.suffix}</span></div>
-                <div className="dstat__label">{s.label}</div>
+                <div className="dstat__label">{statLabels[i]}</div>
               </div>
             ))}
           </div>
@@ -483,85 +527,108 @@ export default function Home() {
         <div className="wrap sec products__wrap">
           <div className="split rv products__head">
             <div>
-              <div className="eyebrow">Our products</div>
-              <h2 className="h2">We ship our own products.<br /><span className="ac">Then we build yours.</span></h2>
+              <div className="eyebrow">{t.home_products_eyebrow}</div>
+              <h2 className="h2">{t.home_products_title}<br /><span className="ac">{t.home_products_accent}</span></h2>
+              <p className="lede">{t.home_products_lede}</p>
             </div>
-            <a className="tlink" href="#contact">Book a product demo <Arrow /></a>
           </div>
 
           {/* Cordon */}
-          <a className="card card--cordon rvs" href="#contact">
-            <div className="cubeimg zoom card__bg" aria-hidden="true" />
+          <A className="card card--cordon rvs" to={ROUTES.cordon}>
+            <div className="pimg-co zoom card__bg" aria-hidden="true" />
             <div className="card__shade" aria-hidden="true" />
             <div className="cordon__copy">
-              <div className="pill pill--card"><span className="live dot" />Flagship · Intelligent security</div>
+              <div className="pill pill--card"><span className="live dot" />{t.home_products_cordon_pill}</div>
               <h3>Cordon</h3>
-              <p>Replaces manual guards and paper logs with a zero-touch, AI-driven system: vehicle recognition, facial check-in and automated access control, all in one platform.</p>
+              <p>{t.home_products_cordon_text}</p>
               <div className="cordon__chips">
-                {CORDON_CHIPS.map((c) => (
-                  <span className="chip" key={c.label}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={c.d} /></svg>
-                    {c.label}
+                {CORDON_CHIPS.map((d, i) => (
+                  <span className="chip" key={d}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+                    {chipLabels[i]}
                   </span>
                 ))}
               </div>
-              <span className="btn btn-ac cordon__btn">Explore Cordon <Arrow size={14} /></span>
+              <span className="btn btn-ac cordon__btn">{t.home_services_learn_more} <Arrow size={14} /></span>
             </div>
 
             <div className="cordonui floaty" aria-hidden="true">
               <div className="cordonui__in">
                 <div className="cordonui__top">
-                  <div className="cordonui__name"><span className="cordonui__logo" />Cordon<span>Main gate</span></div>
-                  <div className="cordonui__live"><span className="live dot dot--sm" />LIVE</div>
+                  <div className="cordonui__name"><span className="cordonui__logo" />Cordon<span>{t.home_cordon_ui_gate}</span></div>
+                  <div className="cordonui__live"><span className="live dot dot--sm" />{t.home_cordon_ui_live}</div>
                 </div>
                 <div className="cordonui__cam">
                   <div className="cordonui__grid" />
                   <div className="scan cordonui__scan" />
-                  <div className="cordonui__plate">KA 05 MN 4821</div>
-                  <div className="cordonui__caption">CAM 02 · VEHICLE RECOGNITION</div>
+                  <div className="cordonui__plate" dir="ltr">ZX 4827 Q</div>
+                  <div className="cordonui__caption">{t.home_cordon_ui_cam}</div>
                 </div>
                 <div className="cordonui__rows">
-                  <div className="st1"><span>Vehicle recognised</span><span className="ok">Access granted</span></div>
-                  <div className="st2"><span>Facial check-in</span><span className="ok">Verified</span></div>
-                  <div className="st3"><span>Paper log entry</span><span className="na">Not needed</span></div>
+                  <div className="st1"><span>{t.home_cordon_ui_r1}</span><span className="ok">{t.home_cordon_ui_r1v}</span></div>
+                  <div className="st2"><span>{t.home_cordon_ui_r2}</span><span className="ok">{t.home_cordon_ui_r2v}</span></div>
+                  <div className="st3"><span>{t.home_cordon_ui_r3}</span><span className="na">{t.home_cordon_ui_r3v}</span></div>
                 </div>
               </div>
             </div>
-          </a>
+          </A>
 
-          <div className="g2 products__pair">
-            {/* JobScout */}
-            <a className="card card--dark rvl" href="#contact">
-              <div className="radar" aria-hidden="true">
-                <div className="radar__ring" />
-                <div className="radar__ring radar__ring--2" />
-                <div className="radar__ring radar__ring--3" />
-                <div className="radar__core" />
-                <div className="spin-fast radar__sweep" />
-                <span className="blip radar__blip radar__blip--1" />
-                <span className="blip radar__blip radar__blip--2" />
-                <span className="blip radar__blip radar__blip--3" />
-              </div>
-              <div className="card__top">
-                <span className="card__meta">ASZ product · 02</span>
-                <span className="arrow"><ArrowUpRight /></span>
-              </div>
-              <h3 className="card__name">JobScout</h3>
-            </a>
+          <div className="products__trio">
+            {PRODUCT_CARDS.map((p, i) => (
+              <A className={`card card--prod${p.logo ? ' card--logo' : ''} ${p.anim}`} to={p.to} key={p.id}>
+                {p.logo ? (
+                  // Safin: the product image sits as a white logo panel at the top of a plain dark card (as in index.html)
+                  <div className={`${p.img} sflogo card__logo`} aria-hidden="true" />
+                ) : (
+                  <>
+                    <div className={`${p.img} zoom card__bg`} aria-hidden="true" />
+                    <div className="card__shade card__shade--v" aria-hidden="true" />
+                  </>
+                )}
+                <div className="card__top">
+                  <span className="card__meta">{productCards[i].meta}</span>
+                  <span className="arrow"><ArrowUpRight /></span>
+                </div>
+                <div className="card__body">
+                  <div className="card__tag">{productCards[i].tag}</div>
+                  <h3 className="card__name">{p.name}</h3>
+                  <p className="card__text">{productCards[i].text}</p>
+                </div>
+              </A>
+            ))}
+          </div>
 
-            {/* Safin */}
-            <a className="card card--light rvr" href="#contact">
-              <div className="bars" aria-hidden="true">
-                {SAFIN_BARS.map(([h, delay], i) => (
-                  <div key={h} className={`rise${i === 5 ? ' rise--ac' : ''}`} style={{ height: h, animationDelay: delay }} />
-                ))}
-              </div>
-              <div className="card__top">
-                <span className="card__meta">ASZ product · 03</span>
-                <span className="arrow"><ArrowUpRight /></span>
-              </div>
-              <h3 className="card__name">Safin</h3>
-            </a>
+          {/* Phone (<= 600px): the compact product cards from index.html */}
+          <div className="mprods" aria-label={t.home_products_eyebrow}>
+            {MOBILE_PRODUCTS.map((p, i) => {
+              const card = p.card == null ? null : productCards[p.card];
+              const m = (t.home_m_products || [])[i] || {};
+              const pill = m.pill || (card ? card.tag : t.home_products_cordon_pill);
+              const text = m.text || (card ? card.text : t.home_products_cordon_text);
+              const tags = m.tags || (p.id === 'cordon' ? chipLabels : []);
+              return (
+                <A className={`mcard ${p.size}${p.logo ? ' mcard--logo' : ''}`} to={p.to} key={p.id}>
+                  <span className={`mimg ${p.img}`} aria-hidden="true" />
+                  <span className="mshade" aria-hidden="true" />
+                  <span className="mpill">{pill}</span>
+                  <span className="mbody">
+                    <span className="mt">{p.name}</span>
+                    <span className="md">{text}</span>
+                    {tags.length > 0 && (
+                      <span className="mtags">{tags.map((tag) => <span key={tag}>{tag}</span>)}</span>
+                    )}
+                    <span className="mfoot">
+                      <span>{t.home_services_learn_more}</span>
+                      <span className="mgo"><ArrowUpRight /></span>
+                    </span>
+                  </span>
+                </A>
+              );
+            })}
+          </div>
+
+          <div className="more rv">
+            <A className="btn morelink" to={ROUTES.products}>{t.hdr_view_all_products} <Arrow /></A>
           </div>
         </div>
       </section>
@@ -571,17 +638,16 @@ export default function Home() {
         <div className="wrap sec industries__wrap">
           <div className="split rv industries__head">
             <div>
-              <div className="eyebrow">Industries we serve</div>
-              <h2 className="h2">Built for <span className="ac">every sector.</span></h2>
+              <div className="eyebrow">{t.home_industries_eyebrow}</div>
+              <h2 className="h2">{t.home_industries_title} <span className="ac">{t.home_industries_accent}</span></h2>
             </div>
-            <p>Tailored solutions across 12+ verticals, from regulated finance to complex, multi-node supply chains, each with its own constraints and goals.</p>
           </div>
         </div>
         <div className="sectors-wrap rv" ref={sliderWrapRef}>
           <div className="sectors" ref={sliderTrackRef}>
-            {SECTORS.map((s) => (
+            {sectors.map((s) => (
               <a className="sector" href="#contact" draggable="false" key={s.id}>
-                <span className="indimg simg" aria-hidden="true" style={{ backgroundPosition: `center ${s.py}` }} />
+                <span className={`indimg simg ${s.name}`} aria-hidden="true" style={{ backgroundPosition: `center ${s.py}` }} />
                 <span className="shade" aria-hidden="true" />
                 <span className="snum">{s.n}</span>
                 <span className="sname">{s.name}</span>
@@ -597,18 +663,18 @@ export default function Home() {
         <div className="wrap sec process__wrap">
           <div className="g12">
             <div className="process__intro rvl">
-              <div className="eyebrow">How we work</div>
-              <h2 className="h2">Scoped. Built.<br /><span className="ac">Running.</span></h2>
-              <p>Four steps from the first call to software running in production.</p>
-              <a className="tlink" href="#contact">Book your discovery call <Arrow /></a>
+              <div className="eyebrow">{t.home_process_eyebrow}</div>
+              <h2 className="h2">{t.home_process_line1}<br /><span className="ac">{t.home_process_accent}</span></h2>
+              <p>{t.home_process_text}</p>
+              <a className="tlink" href="#contact">{t.home_process_link} <Arrow /></a>
             </div>
 
             <div className="process__list">
-              {STEPS.map((s, i) => {
+              {steps.map((s, i) => {
                 const state = i < step ? 'is-done' : i === step ? 'is-current' : '';
                 return (
                   <div className={`tlrow rv ${state}`} key={s.title}>
-                    {i < STEPS.length - 1 && (
+                    {i < steps.length - 1 && (
                       <span className="tlline" aria-hidden="true"><span className="tlfill" /></span>
                     )}
                     <span className="tlmark">
@@ -617,8 +683,8 @@ export default function Home() {
                     </span>
                     <div className="tlbody">
                       <div className="tlmeta">
-                        Step {`0${i + 1}`}
-                        <span>{i < step ? 'Done' : i === step ? 'In progress' : ''}</span>
+                        {t.home_process_step} {`0${i + 1}`}
+                        <span>{i < step ? t.home_process_done : ''}</span>
                       </div>
                       <h3>{s.title}</h3>
                       <p>{s.text}</p>
@@ -637,12 +703,11 @@ export default function Home() {
         <div className="cta__shade" aria-hidden="true" />
         <div className="hero__frame" aria-hidden="true" />
         <div className="wrap cta__wrap">
-          <div className="pill pill--cta rv"><span className="live dot" />Proposal within 48 hours</div>
-          <h2 className="rv">Ready to <span className="ac">build together?</span></h2>
-          <p className="rv">Let's scope your project. We'll have a team proposal ready within 48 hours, no commitment required.</p>
+          <h2 className="rv">{t.home_cta_title} <span className="ac">{t.home_cta_accent}</span></h2>
+          <p className="rv">{t.home_cta_text}</p>
           <div className="cta__actions rv">
-            <a className="btn btn-ac" href="mailto:info@asztechnologies.com">Start a project <Arrow size={15} /></a>
-            <a className="btn btn-ghost" href="/services">Explore our offering</a>
+            <Link to={'/contact'} className="btn btn-ac">{t.home_cta_primary} <Arrow size={15} /></Link>
+            <Link to={'/service'} className="btn btn-ghost">{t.home_cta_secondary}</Link>
           </div>
         </div>
       </section>
